@@ -1,0 +1,21 @@
+{
+  "name": "pulsescope",
+  "version": "2.0.0",
+  "description": "Apple-inspired embedded serial oscilloscope and closed-loop motor tuning workbench (Electron + Web Serial)",
+  "productName": "PulseScope",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/StevenFlair/pulsescope.git"
+  },
+  "main": "desktop/main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {
+    "serialport": "^13.0.0"
+  },
+  "devDependencies": {
+    "electron": "^35.1.5"
+  }
+}

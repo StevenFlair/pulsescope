@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="LightCar 后轮速度闭环串口调参台 — 精密示波器与串口控制台">
+  <title>LightCar · 后轮 PI 调参台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230a84ff'/%3E%3Cpath d='M8 21l4.5-10h3L11 21H8zm8.5 0l4.5-10h3L19.5 21h-3z' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script src="src/telemetry.js" defer></script>
+  <script src="src/terminal.js" defer></script>
+  <script src="src/scope.js" defer></script>
+  <script src="src/demo.js" defer></script>
+  <script src="src/serial.js" defer></script>
+  <script src="src/main.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶部 macOS Studio 风格统一工具栏 -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="identity">
+          <span class="mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 17l4-10h3l-4 10H4z"/>
+              <path d="M13 17l4-10h3l-4 10h-3z"/>
+            </svg>
+          </span>
+          <div class="identity-text">
+            <span class="brand-name">LightCar</span>
+            <span class="brand-sub">PI 精密调参台 · 115200 8N1</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 中央实时硬件状态胶囊 -->
+      <dl class="telemetry-pills" aria-label="板端状态概览">
+        <div class="telemetry-pill">
+          <dt>电机使能</dt>
+          <dd id="enableState">—</dd>
+        </div>
+        <div class="telemetry-pill">
+          <dt>编码器</dt>
+          <dd id="faultState">—</dd>
+        </div>
+        <div class="telemetry-pill">
+          <dt>采样</dt>
+          <dd id="sampleState">—</dd>
+        </div>
+        <div class="telemetry-pill">
+          <dt>控制权</dt>
+          <dd id="controlState">本地按键</dd>
+        </div>
+        <div class="telemetry-pill">
+          <dt>IMU</dt>
+          <dd id="imuPill">—</dd>
+        </div>
+      </dl>
+
+      <!-- 右侧操作区 -->
+      <div class="topbar-right">
+        <button class="icon-btn" id="demoLoad" type="button" title="加载一段示例阶跃响应以离线预览示波器功能">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+          </svg>
+          <span>示例波形</span>
+        </button>
+
+        <div class="theme-switch" role="group" aria-label="界面主题">
+          <button type="button" class="theme-btn" data-theme-val="dark" aria-pressed="true" title="深色专业工作室">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+            </svg>
+          </button>
+          <button type="button" class="theme-btn" data-theme-val="light" aria-pressed="false" title="浅色瓷白工作室">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="desktop-serial-bar" id="desktopSerialBar" hidden>
+          <select id="portSelect" class="port-select" aria-label="选择串口设备" title="选择串口设备">
+            <option value="">正在扫描串口…</option>
+          </select>
+          <button type="button" class="icon-btn refresh-port-btn" id="refreshPorts" title="刷新可用串口列表" aria-label="刷新串口">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+              <path d="M3 3v5h5"/>
+              <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+              <path d="M16 16h5v5"/>
+            </svg>
+          </button>
+          <label class="auto-connect-toggle" title="启动时自动连接上次使用的串口">
+            <input type="checkbox" id="autoConnectCheck">
+            <span>自动直连</span>
+          </label>
+        </div>
+
+        <span class="connection-state" id="connectionState" data-state="off">串口未连接</span>
+        <button class="primary connect-btn" id="connect" type="button">连接串口</button>
+      </div>
+    </header>
+
+    <!-- 主工作区：左侧参数与控制面板 + 右侧多通道示波器与串口终端 -->
+    <main class="workbench">
+      <!-- 左侧精密检查器面板 -->
+      <aside class="inspector" aria-label="控制与参数面板">
+        <!-- 模块 1：后轮控制 -->
+        <section class="panel control-panel" aria-labelledby="controlTitle">
+          <div class="panel-header">
+            <h2 id="controlTitle">后轮驱动控制</h2>
+            <!-- Apple 分段选择器，同步隐藏的 select#driveMode -->
+            <div class="segmented" role="group" aria-label="调试模式">
+              <button type="button" class="seg-btn active" data-mode="pwm" aria-pressed="true">PWM 试转</button>
+              <button type="button" class="seg-btn" data-mode="speed" aria-pressed="false">速度 PI</button>
+            </div>
+            <select id="driveMode" class="sr-only" tabindex="-1" aria-hidden="true">
+              <option value="pwm">PWM 试转</option>
+              <option value="speed">速度 PI</option>
+            </select>
+          </div>
+
+          <!-- 核心数字表盘 + 双轮实时对比 -->
+          <div class="readout-well">
+            <div class="readout-main">
+              <span class="readout-caption"><span id="outputLabel">板端输出</span> · <span id="outputUnit">PWM</span></span>
+              <output id="boardTarget">—</output>
+            </div>
+            <div class="readout-wheels">
+              <div class="wheel-mini"><i class="swatch a"></i><span>A</span><strong id="miniWheelA">—</strong></div>
+              <div class="wheel-mini"><i class="swatch b"></i><span>B</span><strong id="miniWheelB">—</strong></div>
+            </div>
+          </div>
+
+          <!-- 设定值输入与微调 -->
+          <div class="slider-group">
+            <div class="setpoint-row">
+              <label for="speedRange">网页设定</label>
+              <div class="stepper-input">
+                <button type="button" class="step-btn" id="speedDec" aria-label="减小设定值" disabled>−</button>
+                <input id="speedValue" aria-label="网页设定，PWM" type="number" min="6000" max="10000" step="100" disabled>
+                <button type="button" class="step-btn" id="speedInc" aria-label="增大设定值" disabled>+</button>
+              </div>
+            </div>
+            <input id="speedRange" class="precision-slider" type="range" min="6000" max="10000" step="100" value="6000" disabled>
+            <div class="scale"><span id="rangeMin">6000</span><span id="rangeMax">10000 PWM</span></div>
+            <div class="presets">
+              <button type="button" data-speed="6000" disabled>6000</button>
+              <button type="button" data-speed="9500" disabled>9500</button>
+              <button type="button" data-speed="10000" disabled>10000</button>
+            </div>
+          </div>
+
+          <!-- 前轮转向 + 几何底盘姿态微缩指示 -->
+          <div class="steering-section">
+            <div class="steering-top">
+              <div class="chassis-rig" aria-hidden="true" title="底盘实时姿态指示">
+                <svg viewBox="0 0 84 44" width="76" height="40">
+                  <rect x="18" y="8" width="48" height="28" rx="6" class="chassis-body"/>
+                  <line x1="28" y1="14" x2="28" y2="30" class="chassis-axle"/>
+                  <line x1="56" y1="14" x2="56" y2="30" class="chassis-axle"/>
+                  <g id="frontWheelLeft" transform="translate(56, 12)">
+                    <rect x="-5" y="-2.5" width="10" height="5" rx="1.5" class="chassis-wheel steer-wheel"/>
+                  </g>
+                  <g id="frontWheelRight" transform="translate(56, 32)">
+                    <rect x="-5" y="-2.5" width="10" height="5" rx="1.5" class="chassis-wheel steer-wheel"/>
+                  </g>
+                  <rect x="22" y="9.5" width="12" height="5" rx="1.5" class="chassis-wheel rear-a"/>
+                  <rect x="22" y="29.5" width="12" height="5" rx="1.5" class="chassis-wheel rear-b"/>
+                </svg>
+              </div>
+              <div class="steering-meta">
+                <div class="setpoint-row">
+                  <label for="steerRange">前轮转向</label>
+                  <output id="steerValue" for="steerRange">0%</output>
+                </div>
+                <input id="steerRange" class="precision-slider center-zero" type="range" min="-100" max="100" step="1" value="0" disabled>
+              </div>
+            </div>
+            <div class="presets steer-presets" aria-label="转向预设">
+              <button type="button" data-steer="-100" disabled>左满舵</button>
+              <button type="button" data-steer="0" disabled>回中</button>
+              <button type="button" data-steer="100" disabled>右满舵</button>
+            </div>
+            <p class="sub-hint" id="steerUnsupported" hidden>当前固件只支持轮速。更新网页模式固件后可调舵。</p>
+          </div>
+
+          <!-- 启用 / 急停 -->
+          <div class="control-actions">
+            <button class="primary" id="arm" type="button" disabled>启用网页控制</button>
+            <button class="stop" id="stop" type="button" disabled title="快捷键 Esc 或 Space 急停">急停</button>
+          </div>
+
+          <p class="status-banner" id="statusMessage" role="status" data-tone="info">
+            连接串口后可读数据。打开电机使能后，才能启用网页控制。
+          </p>
+        </section>
+
+        <!-- 模块 2：PI 参数与极速标定 -->
+        <section class="panel gain-panel" aria-labelledby="gainTitle">
+          <div class="panel-header">
+            <h2 id="gainTitle">PI 闭环参数</h2>
+            <span class="chip-meta">10 ms 采样</span>
+          </div>
+          <table class="gains">
+            <thead>
+              <tr>
+                <th scope="col">通道</th>
+                <th scope="col">Kp</th>
+                <th scope="col">Ki</th>
+                <th scope="col">积分 PWM</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row"><span class="swatch a"></span>A 轮</th>
+                <td id="kpA">—</td>
+                <td id="kiA">—</td>
+                <td id="iA">—</td>
+              </tr>
+              <tr>
+                <th scope="row"><span class="swatch b"></span>B 轮</th>
+                <td id="kpB">—</td>
+                <td id="kiB">—</td>
+                <td id="iB">—</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="gain-footer">
+            <div><span>前馈 PWM</span><strong id="ffPwm">—</strong></div>
+            <div><span>输出上限</span><strong id="maxPwm">—</strong></div>
+          </div>
+          <div class="calibration-box">
+            <div class="calibration-top">
+              <div>
+                <span class="cal-label">PI 极速基准</span>
+                <strong id="topSpeed">331100 count/s</strong>
+              </div>
+              <button id="calibrate" type="button" disabled title="两轮实际输出 9500 PWM 持续 2 秒后可用">采用 9500 实测</button>
+            </div>
+            <p id="calibrationHint" class="sub-hint">两轮实际输出 9500 PWM 持续 2 秒后可标定。</p>
+          </div>
+        </section>
+
+        <!-- 模块 3：板载 IMU 陀螺仪实时监测 -->
+        <section class="panel imu-panel" aria-labelledby="imuTitle">
+          <div class="panel-header">
+            <h2 id="imuTitle">板载 IMU 陀螺仪</h2>
+            <div class="imu-header-right">
+              <span class="chip-meta imu-badge" id="imuBadge" data-state="off">等待数据</span>
+              <button id="imuZero" type="button" class="mini-btn" disabled title="清零航向并重新标定陀螺仪零偏">归零标定</button>
+            </div>
+          </div>
+          <div class="imu-hero">
+            <div class="imu-compass" aria-hidden="true" title="车体偏航角实时指向">
+              <svg viewBox="0 0 44 44" width="42" height="42">
+                <circle cx="22" cy="22" r="19" class="imu-ring"/>
+                <line x1="22" y1="3" x2="22" y2="7" class="imu-north"/>
+                <g id="imuNeedle" transform="rotate(0 22 22)">
+                  <polygon points="22,6 26,23 22,20 18,23" class="imu-arrow"/>
+                  <circle cx="22" cy="22" r="2.2" class="imu-hub"/>
+                </g>
+              </svg>
+            </div>
+            <div class="imu-readout">
+              <span class="readout-caption">偏航角 Yaw（逆时针为正）</span>
+              <output id="imuYaw">—</output>
+            </div>
+            <div class="imu-rate">
+              <span class="readout-caption">角速度 Gz</span>
+              <strong id="imuGz">—</strong>
+            </div>
+          </div>
+          <div class="imu-grid">
+            <div class="imu-cell"><span>Az (重力 ≈9.81)</span><strong id="imuAz">—</strong></div>
+            <div class="imu-cell"><span>Ax / Ay (m/s²)</span><strong id="imuAxy">—</strong></div>
+            <div class="imu-cell"><span>芯片 / I2C2</span><strong id="imuChip">—</strong></div>
+            <div class="imu-cell"><span>里程计 (X, Y)</span><strong id="imuOdom">—</strong></div>
+          </div>
+          <p id="imuHint" class="sub-hint">烧录 KEY_PI 调试模式（NEUQ_ROS_CONTROL=2）连串口可实时看陀螺仪。</p>
+        </section>
+
+        <!-- 模块 4：实验录制与文件导入 -->
+        <section class="panel record-panel" aria-labelledby="recordTitle">
+          <div class="panel-header">
+            <h2 id="recordTitle">实验记录</h2>
+            <div class="record-meta">
+              <span class="rec-dot" id="recDot" hidden></span>
+              <span id="recordCount" class="chip-meta">0 帧</span>
+              <span id="recordTime" class="chip-meta">—</span>
+            </div>
+          </div>
+          <div class="record-actions">
+            <button id="record" type="button" disabled>开始录制</button>
+            <button id="export" type="button" disabled>导出 CSV</button>
+            <button id="openLog" type="button">导入记录</button>
+            <input id="logFile" type="file" accept=".txt,.csv,.log,text/plain,text/csv" hidden>
+          </div>
+        </section>
+      </aside>
+
+      <!-- 右侧示波器与 VOFA+ 终端区 -->
+      <section class="scope-column" aria-label="示波器与串口终端">
+        <!-- 示波器统一控制栏 -->
+        <div class="scope-toolbar">
+          <div class="scope-tools-left">
+            <div class="segmented window-segmented" role="group" aria-label="时间窗口">
+              <button type="button" class="seg-btn" data-window="4">4s</button>
+              <button type="button" class="seg-btn active" data-window="8">8s</button>
+              <button type="button" class="seg-btn" data-window="16">16s</button>
+              <button type="button" class="seg-btn" data-window="all">整段</button>
+            </div>
+            <select id="plotWindow" class="sr-only" tabindex="-1" aria-hidden="true">
+              <option value="4">4 秒</option>
+              <option value="8" selected>8 秒</option>
+              <option value="16">16 秒</option>
+              <option value="all">整段记录</option>
+            </select>
+
+            <button type="button" class="tool-btn" id="pauseScope" aria-pressed="false" title="暂停画面滚动以便分析波形 (快捷键 P)">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>
+              </svg>
+              <span>冻结分析</span>
+            </button>
+
+            <button type="button" class="tool-btn" id="resetView" hidden title="恢复实时跟随与默认缩放">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>
+              </svg>
+              <span>回到最新</span>
+            </button>
+          </div>
+
+          <!-- 阶跃响应实时统计指标（VOFA+ 实用分析） -->
+          <div class="scope-metrics" aria-label="当前窗口波形指标">
+            <div class="metric-item"><span>双轮差值</span><strong id="metricDiff">—</strong></div>
+            <div class="metric-item"><span>A 轮峰值</span><strong id="metricPeakA">—</strong></div>
+            <div class="metric-item"><span>超调量</span><strong id="metricOvershoot">—</strong></div>
+            <div class="metric-item hint-item"><span>滚轮缩放 · 拖拽平移</span></div>
+          </div>
+        </div>
+
+        <!-- 示波器图表堆栈 -->
+        <div class="plots-stack">
+          <!-- 图表 1：轮速响应 -->
+          <section class="panel plot-panel speed-panel" aria-labelledby="speedTitle">
+            <div class="plot-header">
+              <div class="plot-title-group">
+                <h2 id="speedTitle">轮速响应</h2>
+                <span class="plot-unit">count/s · 100 Hz</span>
+              </div>
+              <div class="legend-pills" role="group" aria-label="轮速通道开关">
+                <button type="button" class="legend-pill active" data-series="target_cps" aria-pressed="true">
+                  <i class="swatch target"></i><span>目标</span><strong id="legendTarget">—</strong>
+                </button>
+                <button type="button" class="legend-pill active" data-series="speed_a_cps" aria-pressed="true">
+                  <i class="swatch a"></i><span>A 轮</span><strong id="legendSpeedA">—</strong>
+                </button>
+                <button type="button" class="legend-pill active" data-series="speed_b_cps" aria-pressed="true">
+                  <i class="swatch b"></i><span>B 轮</span><strong id="legendSpeedB">—</strong>
+                </button>
+              </div>
+            </div>
+            <div class="chart-stage">
+              <canvas id="speedChart" aria-label="目标和 A、B 实测轮速曲线" role="img"></canvas>
+              <div class="chart-hud" id="speedHud" hidden></div>
+              <div class="chart-empty" id="speedEmpty">
+                <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-7"/>
+                </svg>
+                <p>连接 USB 串口、导入日志或点击右上角「示例波形」开始观测</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- 图表 2：PWM 输出 -->
+          <section class="panel plot-panel pwm-panel" aria-labelledby="pwmTitle">
+            <div class="plot-header">
+              <div class="plot-title-group">
+                <h2 id="pwmTitle">PWM 占空比输出</h2>
+                <span class="plot-unit">占空比 %</span>
+              </div>
+              <div class="legend-pills" role="group" aria-label="PWM 通道开关">
+                <button type="button" class="legend-pill active" data-series="pwm_a" aria-pressed="true">
+                  <i class="swatch a"></i><span>A 轮</span><strong id="legendPwmA">—</strong>
+                </button>
+                <button type="button" class="legend-pill active" data-series="pwm_b" aria-pressed="true">
+                  <i class="swatch b"></i><span>B 轮</span><strong id="legendPwmB">—</strong>
+                </button>
+              </div>
+            </div>
+            <div class="chart-stage">
+              <canvas id="pwmChart" aria-label="A、B 实际 PWM 曲线" role="img"></canvas>
+              <div class="chart-hud" id="pwmHud" hidden></div>
+              <div class="chart-empty" id="pwmEmpty">
+                <p>等待 PWM 输出数据</p>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- 底部可折叠 VOFA+ 串口监视器抽屉 -->
+        <section class="serial-drawer" id="serialDrawer" data-open="false" aria-label="串口终端与诊断">
+          <div class="drawer-bar">
+            <button type="button" class="drawer-toggle" id="toggleDrawer" aria-expanded="false">
+              <svg class="chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="18 15 12 9 6 15"/>
+              </svg>
+              <span>串口监视器</span>
+              <span class="drawer-summary" id="serialInfo">未连接 · 115200 8N1</span>
+              <span class="drawer-badge" id="handshakeInfo">等待握手</span>
+            </button>
+            <div class="drawer-meta">
+              <span class="rx-counter" id="rxCount">0 B</span>
+              <span class="drawer-hint">竖线标记目标变化 · 悬停读取任意帧</span>
+            </div>
+          </div>
+
+          <div class="drawer-body" id="serialDiagnostics">
+            <div class="terminal-toolbar">
+              <div class="filter-pills" role="group" aria-label="日志过滤">
+                <button type="button" class="filter-btn active" data-filter="all">全部</button>
+                <button type="button" class="filter-btn" data-filter="cmd">指令 / 回执</button>
+                <button type="button" class="filter-btn" data-filter="pi">PI 原始帧</button>
+                <button type="button" class="filter-btn" data-filter="other">按键 / ROS</button>
+              </div>
+              <div class="terminal-actions">
+                <button type="button" class="mini-btn active" id="terminalAutoScroll" aria-pressed="true">自动滚屏</button>
+                <button type="button" class="mini-btn" id="terminalClear">清空</button>
+              </div>
+            </div>
+            <div class="terminal-log" id="terminalLog" role="log" aria-live="off">
+              <div class="terminal-empty">串口原始报文与下发指令将在此实时滚动显示…</div>
+            </div>
+            <form class="terminal-input-row" id="terminalForm">
+              <div class="quick-cmds">
+                <button type="button" class="quick-cmd" data-cmd="HELLO" disabled>HELLO</button>
+                <button type="button" class="quick-cmd" data-cmd="CAPS" disabled>CAPS</button>
+                <button type="button" class="quick-cmd" data-cmd="STEER" disabled>STEER</button>
+              </div>
+              <input type="text" id="rawCommandInput" placeholder="输入原始串口指令 (自动附加序号与换行，例如 HELLO)" autocomplete="off" disabled>
+              <button type="submit" id="sendRawCommand" class="mini-primary" disabled>发送</button>
+            </form>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
