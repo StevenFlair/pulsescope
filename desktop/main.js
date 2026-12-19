@@ -85,13 +85,24 @@ function createWindow() {
     mainWindow.webContents.once('did-finish-load', async () => {
       try {
         const ports = await SerialPort.list();
-        const check = await mainWindow.webContents.executeJavaScript(`({
-          title: document.title,
-          isDesktop: Boolean(window.LightCarDesktop?.isDesktop),
-          studioVersion: window.LightCarStudio?.version || null,
-          portBarVisible: !document.getElementById('desktopSerialBar')?.hidden,
-          hasConnectBtn: Boolean(document.getElementById('connect'))
-        })`);
+        const check = await mainWindow.webContents.executeJavaScript(`(async () => {
+          await new Promise(r => setTimeout(r, 350));
+          if (typeof window.LightCarStudio?.loadDemo === 'function') {
+            window.LightCarStudio.loadDemo();
+          }
+          await new Promise(r => setTimeout(r, 150));
+          return {
+            title: document.title,
+            isDesktop: Boolean(window.LightCarDesktop?.isDesktop),
+            studioVersion: window.LightCarStudio?.version || null,
+            portBarVisible: !document.getElementById('desktopSerialBar')?.hidden,
+            hasConnectBtn: Boolean(document.getElementById('connect'))
+          };
+        })()`);
+        if (process.env.LIGHTCAR_CAPTURE_PATH) {
+          const img = await mainWindow.webContents.capturePage();
+          fs.writeFileSync(process.env.LIGHTCAR_CAPTURE_PATH, img.toPNG());
+        }
         clearTimeout(watchdog);
         fs.writeFileSync(outFile, JSON.stringify({ ok: true, ...check, portsCount: ports.length, ports: ports.map(p => p.path) }));
         app.exit(0);
@@ -166,7 +177,15 @@ function registerIpcHandlers() {
     });
 
     await new Promise((resolve, reject) => {
-      port.open(err => (err ? reject(err) : resolve()));
+      const timer = setTimeout(() => {
+        port.close(() => {});
+        reject(new Error('打开串口超时（设备可能未响应或为虚拟蓝牙串口）'));
+      }, 2800);
+      port.open(err => {
+        clearTimeout(timer);
+        if (err) reject(err);
+        else resolve();
+      });
     });
 
     // 与 SerialWeb / Web Serial 一致：释放 CH9102 自动下载电路控制线，防止板端复位卡住
@@ -230,7 +249,7 @@ function registerIpcHandlers() {
 // ============================================================================
 // 应用生命周期
 // ============================================================================
-if (!app.requestSingleInstanceLock()) {
+if (process.env.LIGHTCAR_SMOKE_TEST !== '1' && !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {

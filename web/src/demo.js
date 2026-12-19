@@ -40,5 +40,21 @@ globalThis.LightCarDemo = (() => {
     return points;
   }
 
-  return { generateStepResponse };
+  function generateDemoImu() {
+    return {
+      t_ms: 7980,
+      online: true,
+      calibrated: true,
+      chip: 1,
+      yaw_deg: 14.6,
+      gz_dps: 0.4,
+      ax_mps2: 0.12,
+      ay_mps2: -0.05,
+      az_mps2: 9.81,
+      odom_x_m: 1.42,
+      odom_y_m: 0.18,
+    };
+  }
+
+  return { generateStepResponse, generateDemoImu };
 })();

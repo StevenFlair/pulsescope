@@ -55,6 +55,12 @@ globalThis.LightCarSerial = (() => {
 
       const sample = telemetry.parsePiLine(line);
       if (!sample) {
+        const imu = telemetry.parseImuLine?.(line);
+        if (imu) {
+          terminal.append('rx', line, 'other');
+          ctx.onImuSample?.(imu);
+          return;
+        }
         if (line !== 'key:short' && line !== 'key:long') {
           terminal.append('rx', line, 'other');
           if (terminal.state.open) repaint();
@@ -166,9 +172,11 @@ globalThis.LightCarSerial = (() => {
         select.appendChild(opt);
         if (preferredPath && p.path === preferredPath) matchedPath = p.path;
       }
+      const isBtPort = p => /蓝牙|bluetooth/i.test(`${p.friendlyName || ''} ${p.manufacturer || ''}`);
+      const isUsbUart = p => /ch9102|ch340|wch|cp210|ftdi|usb/i.test(`${p.friendlyName || ''} ${p.manufacturer || ''}`) && !isBtPort(p);
       if (!matchedPath) {
-        const chMatch = ports.find(p => /ch9102|ch340|wch|cp210|ftdi|usb/i.test(`${p.friendlyName || ''} ${p.manufacturer || ''}`));
-        matchedPath = chMatch?.path || ports[0].path;
+        const usbMatch = ports.find(isUsbUart) || ports.find(p => !isBtPort(p));
+        matchedPath = usbMatch?.path || ports[0].path;
       }
       select.value = matchedPath;
       return ports;
@@ -303,9 +311,15 @@ globalThis.LightCarSerial = (() => {
         void desktopBridge.setPrefs({ autoConnect: event.target.checked });
       });
       const ports = await refreshDesktopPorts(prefs.lastPortPath);
-      if (prefs.autoConnect && ports.length && byId('portSelect').value) {
+      const selectedPort = ports.find(p => p.path === byId('portSelect').value);
+      const isSafeAutoTarget = selectedPort && (
+        (prefs.lastPortPath && selectedPort.path === prefs.lastPortPath) ||
+        (/ch9102|ch340|wch|cp210|ftdi/i.test(`${selectedPort.friendlyName || ''} ${selectedPort.manufacturer || ''}`) &&
+          !/蓝牙|bluetooth/i.test(`${selectedPort.friendlyName || ''} ${selectedPort.manufacturer || ''}`))
+      );
+      if (prefs.autoConnect && isSafeAutoTarget) {
         setTimeout(() => {
-          if (!state.link && !state.opening) void connectDesktopPort(byId('portSelect').value);
+          if (!state.link && !state.opening) void connectDesktopPort(selectedPort.path);
         }, 220);
       }
     }

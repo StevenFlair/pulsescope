@@ -46,6 +46,7 @@
     sendingControl: false, sequence: Math.floor(Math.random() * 65536),
     latestAt: -Infinity, history: [], recording: null, saved: [], importName: '',
     pwmFirmware: false, mode: 'pwm', lastSent: null, calibration: readCalibration(),
+    imu: null, imuAt: -Infinity,
   };
 
   let redrawPending = false;
@@ -151,6 +152,46 @@
       rearA.classList.toggle('active', Boolean(sample && sample.pwm_a > 0));
       rearB.classList.toggle('active', Boolean(sample && sample.pwm_b > 0));
     }
+  }
+
+  function updateImuPanel(live) {
+    const imu = state.imu;
+    const fresh = imu && (live ? (performance.now() - state.imuAt < 1000) : true);
+    const pill = byId('imuPill');
+    const tabTag = byId('imuTabTag');
+    const badge = byId('imuBadge');
+    const needle = byId('imuNeedle');
+    const chipNames = { 0: '未识别', 1: 'MPU6050', 2: 'ICM20602', 3: 'ICM42688' };
+
+    byId('imuZero').disabled = !live || !state.supportedFirmware;
+
+    if (!imu || !fresh) {
+      pill.textContent = '—';
+      tabTag.textContent = '—';
+      badge.textContent = '等待数据';
+      badge.dataset.state = 'off';
+      byId('imuYaw').textContent = '—';
+      byId('imuGz').textContent = '—';
+      byId('imuAz').textContent = '—';
+      byId('imuAxy').textContent = '—';
+      byId('imuChip').textContent = '—';
+      byId('imuOdom').textContent = '—';
+      needle?.setAttribute('transform', 'rotate(0 22 22)');
+      return;
+    }
+
+    const yawText = `${imu.yaw_deg.toFixed(1)}°`;
+    pill.textContent = imu.online ? yawText : '离线';
+    tabTag.textContent = imu.online ? yawText : '离线';
+    badge.textContent = !imu.online ? '传感器离线' : imu.calibrated ? (live ? '已就绪' : '示例姿态') : '零偏标定中';
+    badge.dataset.state = !imu.online ? 'err' : imu.calibrated ? 'ok' : 'cal';
+    byId('imuYaw').textContent = yawText;
+    byId('imuGz').textContent = `${imu.gz_dps.toFixed(1)} °/s`;
+    byId('imuAz').textContent = `${imu.az_mps2.toFixed(2)} m/s²`;
+    byId('imuAxy').textContent = `${imu.ax_mps2.toFixed(2)} / ${imu.ay_mps2.toFixed(2)}`;
+    byId('imuChip').textContent = chipNames[imu.chip] ?? `ID:${imu.chip}`;
+    byId('imuOdom').textContent = `${imu.odom_x_m.toFixed(2)}, ${imu.odom_y_m.toFixed(2)} m`;
+    needle?.setAttribute('transform', `rotate(${(-imu.yaw_deg).toFixed(1)} 22 22)`);
   }
 
   function showSerialDiagnostics() {
@@ -264,9 +305,10 @@
 
     const pauseBtn = byId('pauseScope');
     pauseBtn.setAttribute('aria-pressed', String(scopeMgr.scope.paused));
-    pauseBtn.querySelector('span').textContent = scopeMgr.scope.paused ? '已冻结' : '冻结分析';
+    pauseBtn.querySelector('span').textContent = scopeMgr.scope.paused ? '已冻结' : '冻结';
     byId('resetView').hidden = !(scopeMgr.scope.paused || scopeMgr.scope.viewFirst !== null);
 
+    updateImuPanel(live);
     showSerialDiagnostics();
     scopeMgr.drawAll(state.history);
   }
@@ -295,7 +337,14 @@
       state.steering = 0;
       state.sendingControl = false;
       state.desired = setDraft(0);
+      state.imu = null;
+      state.imuAt = -Infinity;
       if (state.recording) finishRecording();
+    },
+    onImuSample: imu => {
+      state.imu = imu;
+      state.imuAt = performance.now();
+      repaint();
     },
     onLineSample: sample => {
       if (state.history.length >= 18000) state.history.splice(0, 1000);
@@ -417,13 +466,39 @@
     const points = demo.generateStepResponse(telemetry);
     state.history = points;
     state.saved = points;
+    state.imu = demo.generateDemoImu();
+    state.imuAt = performance.now();
     state.importName = '示例阶跃响应';
     scopeMgr.setWindowSelection('all');
     scopeMgr.resetView(repaint);
     terminal.append('sys', `已生成 ${points.length} 帧演示阶跃响应波形用于离线分析`, 'cmd');
-    message('已加载离线示例波形。可在右侧图表上悬停测读、滚轮缩放或拖动平移。', 'ok');
+    message('已加载离线示例波形与 IMU 姿态。可在右侧图表上悬停测读、滚轮缩放或拖动平移。', 'ok');
     repaint();
   }
+
+  // 左侧检查器子页签切换 (PI 参数 / IMU 陀螺仪)
+  document.querySelectorAll('[data-inspector-tab]').forEach(tabBtn => {
+    tabBtn.addEventListener('click', () => {
+      const target = tabBtn.dataset.inspectorTab;
+      document.querySelectorAll('[data-inspector-tab]').forEach(btn => {
+        const active = btn === tabBtn;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', String(active));
+      });
+      document.querySelectorAll('[data-tab-pane]').forEach(pane => {
+        const active = pane.dataset.tabPane === target;
+        pane.classList.toggle('active', active);
+        pane.hidden = !active;
+      });
+    });
+  });
+
+  byId('imuZero').addEventListener('click', async () => {
+    if (!state.link || !state.supportedFirmware) return;
+    const reply = await serial.command(state.link, 'ZERO', undefined, 500, true);
+    message(reply === 'OK' ? '已下发 IMU 归零与里程计复位指令。' : 'IMU 归零指令未获确认。', reply === 'OK' ? 'ok' : 'error');
+    repaint();
+  });
 
   // 事件绑定
   byId('connect').addEventListener('click', () => { void serial.connect(); });
